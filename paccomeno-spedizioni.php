@@ -3,7 +3,7 @@
  * Plugin Name:       PaccoMeno Spedizioni
  * Plugin URI:        https://paccomeno.it/account/#plugin
  * Description:       Il costo di spedizione vero nel carrello di WooCommerce: mette i prodotti nelle tue scatole e chiede a PaccoMeno il prezzo dal tuo CAP al CAP del cliente. Con il tuo ricarico, e il CAP anche nella pagina del prodotto.
- * Version:           2.1.0
+ * Version:           2.2.0
  * Author:            PaccoMeno
  * Author URI:        https://paccomeno.it/
  * Requires at least: 6.0
@@ -22,14 +22,17 @@
 // 3. se paccomeno.it non risponde in 6 secondi, o i colli sono piu' di 5, usa il listino del giorno (nove fasce di
 //    peso, scaricato una volta al giorno) sul peso tassabile di ogni collo; se manca anche quello, il prezzo di riserva.
 // Al server arrivano chiave, i due CAP e peso e misure dei colli: nessun nome, indirizzo o prodotto.
+// 2.2.0 (12/12/2026): nella pagina dell'ordine il bottone «Spedisci con PaccoMeno». Solo quando il negoziante lo
+// preme, partono anche nome, indirizzo, telefono ed email del destinatario di quell'ordine (vedi in fondo).
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-define('PACCOMENO_VERSIONE', '2.1.0');
+define('PACCOMENO_VERSIONE', '2.2.0');
 define('PACCOMENO_API', 'https://paccomeno.it/plugin-api.php');
 define('PACCOMENO_API_PREZZO', 'https://paccomeno.it/plugin-prezzo.php');
+define('PACCOMENO_API_SPEDISCI', 'https://paccomeno.it/plugin-spedisci.php');
 define('PACCOMENO_FASCE', [1, 2, 3, 5, 10, 20, 30, 50, 70]);
 define('PACCOMENO_OPZ', 'paccomeno_impostazioni');
 define('PACCOMENO_LISTINO', 'paccomeno_listino');
@@ -60,7 +63,8 @@ function paccomeno_migra(): void
 }
 add_action('admin_init', 'paccomeno_migra');
 
-// Non tocca gli ordini: compatibile con le tabelle ordini HPOS e con carrello e checkout a blocchi.
+// Gli ordini si leggono e si segnano solo con i metodi di WC_Order: compatibile con le tabelle ordini HPOS e con
+// carrello e checkout a blocchi.
 add_action('before_woocommerce_init', function () {
     if (class_exists('\Automattic\WooCommerce\Utilities\FeaturesUtil')) {
         \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('custom_order_tables', __FILE__, true);
@@ -786,6 +790,189 @@ function paccomeno_pagina()
     </div>
     <?php
 }
+
+// --- «Spedisci con PaccoMeno» dentro l'ordine (2.2.0) ---
+// Un riquadro nella pagina dell'ordine: mette i prodotti dell'ordine nelle scatole del negozio e, quando il negoziante
+// preme il bottone, manda a paccomeno.it il destinatario e i colli di QUELL'ordine. Risposta: l'indirizzo della
+// pagina di paccomeno.it con la spedizione gia' compilata, dove si sceglie il corriere e si paga. Senza il bottone
+// non parte niente: il carrello continua a mandare solo CAP e misure.
+function paccomeno_ordine_da($x)
+{
+    if ($x instanceof WC_Order) {
+        return $x;
+    }
+    $o = ($x instanceof WP_Post) ? wc_get_order($x->ID) : null;
+    return ($o instanceof WC_Order) ? $o : null;
+}
+
+// Gli articoli di un ordine, uno per pezzo ancora da spedire (i rimborsati non contano).
+function paccomeno_articoli_da_ordine($ordine): array
+{
+    $art = [];
+    foreach ($ordine->get_items() as $riga) {
+        $p = $riga->get_product();
+        if (!$p || !$p->needs_shipping()) {
+            continue;
+        }
+        $a = paccomeno_articolo($p);
+        $n = (int) $riga->get_quantity() + (int) $ordine->get_qty_refunded_for_item($riga->get_id());
+        for ($i = 0, $n = min(300, $n); $i < $n; $i++) {
+            $art[] = $a;
+        }
+    }
+    return $art;
+}
+
+// Dove va l'ordine: l'indirizzo di spedizione, o quello di fatturazione se la spedizione non ne ha uno.
+function paccomeno_destinatario($ordine): array
+{
+    $t = $ordine->has_shipping_address() ? 'shipping' : 'billing';
+    $g = function ($campo) use ($ordine, $t) {
+        $m = 'get_' . $t . '_' . $campo;
+        return is_callable([$ordine, $m]) ? trim((string) $ordine->$m()) : '';
+    };
+    $nome = trim($g('first_name') . ' ' . $g('last_name'));
+    if ($g('company') !== '') {
+        $nome = $nome === '' ? $g('company') : $g('company') . ' - ' . $nome;
+    }
+    $tel = $g('phone');
+    return [
+        'paese'      => $g('country') !== '' ? $g('country') : (string) WC()->countries->get_base_country(),
+        'nome'       => $nome,
+        'indirizzo'  => $g('address_1'),
+        'indirizzo2' => $g('address_2'),
+        'cap'        => (string) preg_replace('/\D/', '', $g('postcode')),
+        'citta'      => $g('city'),
+        'prov'       => $g('state'),
+        'tel'        => $tel !== '' ? $tel : trim((string) $ordine->get_billing_phone()),
+        'email'      => trim((string) $ordine->get_billing_email()),
+    ];
+}
+
+// Quello che serve per spedire un ordine: ['des', 'colli'] oppure ['errore' => frase per il negoziante].
+function paccomeno_ordine_pronto($ordine): array
+{
+    $o = paccomeno_opz();
+    if ($o['chiave'] === '' || !preg_match('/^\d{5}$/', $o['cap'])) {
+        return ['errore' => 'Manca la chiave o il CAP del negozio nelle impostazioni di PaccoMeno.'];
+    }
+    $des = paccomeno_destinatario($ordine);
+    if ($des['paese'] !== 'IT') {
+        return ['errore' => 'PaccoMeno spedisce in Italia: questo ordine va all\'estero.'];
+    }
+    if (strlen($des['cap']) !== 5 || $des['nome'] === '' || $des['indirizzo'] === '') {
+        return ['errore' => 'All\'indirizzo dell\'ordine manca il nome, la via o il CAP.'];
+    }
+    $art = paccomeno_articoli_da_ordine($ordine);
+    if (!$art) {
+        return ['errore' => 'In questo ordine non ci sono prodotti da spedire.'];
+    }
+    $colli = paccomeno_colli($art, paccomeno_scatole());
+    if ($colli === null) {
+        return ['errore' => 'Un prodotto supera 70 kg o 200 cm: va spedito a parte, scrivendo il collo su paccomeno.it.'];
+    }
+    if (count($colli) > PACCOMENO_COLLI_MAX) {
+        return ['errore' => 'Questo ordine fa ' . count($colli) . ' colli e una spedizione ne porta al massimo ' . PACCOMENO_COLLI_MAX . ': dividilo in due spedizioni su paccomeno.it.'];
+    }
+    return ['des' => $des, 'colli' => $colli];
+}
+
+add_action('add_meta_boxes', function () {
+    if (!current_user_can('edit_shop_orders')) {
+        return;
+    }
+    $schermi = ['shop_order'];
+    if (function_exists('wc_get_page_screen_id')) {
+        $schermi[] = wc_get_page_screen_id('shop-order');
+    }
+    foreach (array_unique($schermi) as $schermo) {
+        add_meta_box('paccomeno_spedisci', 'PaccoMeno', 'paccomeno_riquadro_ordine', $schermo, 'side', 'high');
+    }
+});
+
+function paccomeno_riquadro_ordine($x)
+{
+    $ordine = paccomeno_ordine_da($x);
+    if (!$ordine) {
+        return;
+    }
+    $p = paccomeno_ordine_pronto($ordine);
+    if (isset($p['errore'])) {
+        echo '<p>' . esc_html($p['errore']) . '</p>';
+        if (paccomeno_opz()['chiave'] === '') {
+            echo '<p><a href="' . esc_url(admin_url('admin.php?page=paccomeno')) . '">Apri le impostazioni</a></p>';
+        }
+        return;
+    }
+    $righe = [];
+    foreach ($p['colli'] as $c) {
+        $righe[] = str_replace('.', ',', (string) $c['kg']) . ' kg, ' . $c['l'] . '×' . $c['w'] . '×' . $c['h'] . ' cm';
+    }
+    echo '<p><strong>' . esc_html($p['des']['nome']) . '</strong><br>' . esc_html($p['des']['cap'] . ' ' . $p['des']['citta']) . '</p>';
+    echo '<p>' . esc_html(count($righe) === 1 ? '1 collo: ' : count($righe) . ' colli: ') . esc_html(implode(' · ', $righe)) . '</p>';
+    $url = wp_nonce_url(admin_url('admin-post.php?action=paccomeno_spedisci&ordine=' . $ordine->get_id()), 'paccomeno_spedisci_' . $ordine->get_id());
+    echo '<p><a class="button button-primary" target="_blank" rel="noopener" href="' . esc_url($url) . '">Spedisci con PaccoMeno</a></p>';
+    $quando = (int) $ordine->get_meta('_paccomeno_aperto');
+    if ($quando > 0) {
+        echo '<p class="description">Già aperto su PaccoMeno il ' . esc_html(wp_date('j F Y, H:i', $quando)) . '. Se non hai pagato, puoi riaprirlo.</p>';
+    } else {
+        echo '<p class="description">Si apre paccomeno.it con il destinatario e i colli già scritti: scegli il corriere e paghi lì. Al server vanno nome, indirizzo, telefono ed email del destinatario di questo ordine.</p>';
+    }
+}
+
+add_action('admin_post_paccomeno_spedisci', function () {
+    $id = isset($_GET['ordine']) ? absint(wp_unslash($_GET['ordine'])) : 0;
+    if (!current_user_can('edit_shop_orders') || !$id || !check_admin_referer('paccomeno_spedisci_' . $id)) {
+        wp_die('Non permesso.');
+    }
+    $ordine = wc_get_order($id);
+    if (!($ordine instanceof WC_Order)) {
+        wp_die('Ordine non trovato.');
+    }
+    $p = paccomeno_ordine_pronto($ordine);
+    if (isset($p['errore'])) {
+        wp_die(esc_html($p['errore']), 'PaccoMeno', ['back_link' => true]);
+    }
+    $o = paccomeno_opz();
+    unset($p['des']['paese']);
+    $r = wp_remote_post(PACCOMENO_API_SPEDISCI, [
+        'timeout' => 10,
+        'headers' => ['Content-Type' => 'application/json'],
+        'body'    => wp_json_encode([
+            'chiave' => $o['chiave'],
+            'sito'   => (string) wp_parse_url(home_url(), PHP_URL_HOST),
+            'ordine' => (string) $ordine->get_order_number(),
+            'da'     => $o['cap'],
+            'des'    => $p['des'],
+            'colli'  => array_map(function ($c) {
+                return [$c['kg'], $c['l'], $c['w'], $c['h']];
+            }, $p['colli']),
+        ]),
+    ]);
+    $j = is_wp_error($r) ? null : json_decode((string) wp_remote_retrieve_body($r), true);
+    $url = is_array($j) && isset($j['url']) ? (string) $j['url'] : '';
+    if (strpos($url, 'https://paccomeno.it/') !== 0) {
+        $frasi = [
+            'chiave'       => 'La chiave di PaccoMeno non è più valida: copiala di nuovo dal tuo account su paccomeno.it.',
+            'cap'          => 'Il CAP del negozio o quello del cliente non è un CAP italiano valido.',
+            'collo'        => 'Un collo ha peso o misure fuori dai limiti (70 kg, 200 cm).',
+            'colli'        => 'Troppi colli per una spedizione sola.',
+            'destinatario' => 'All\'indirizzo dell\'ordine manca il nome o la via.',
+            'troppe'       => 'Troppe richieste oggi da questo negozio: riprova domani o scrivi la spedizione su paccomeno.it.',
+        ];
+        $err = is_array($j) && isset($j['errore']) ? (string) $j['errore'] : '';
+        wp_die(esc_html($frasi[$err] ?? 'paccomeno.it non ha risposto. Riprova fra un minuto.'), 'PaccoMeno', ['back_link' => true]);
+    }
+    $ordine->update_meta_data('_paccomeno_aperto', (string) time());
+    $ordine->save();
+    $ordine->add_order_note('Aperto su PaccoMeno per la spedizione.');
+    add_filter('allowed_redirect_hosts', function ($h) {
+        $h[] = 'paccomeno.it';
+        return $h;
+    });
+    wp_safe_redirect($url);
+    exit;
+});
 
 add_filter('plugin_action_links_' . plugin_basename(__FILE__), function ($a) {
     array_unshift($a, '<a href="' . esc_url(admin_url('admin.php?page=paccomeno')) . '">Impostazioni</a>');

@@ -4,7 +4,7 @@ Tags: shipping, woocommerce shipping, shipping calculator, italy, courier
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,6 +32,7 @@ If the PaccoMeno service does not answer within 6 seconds, or the order has more
 * Optional "How much is shipping?" postcode box on the product page.
 * A test page: pick up to three products and a postcode, see the parcels and the price your customer will pay.
 * A report of products missing weight or dimensions.
+* **Ship from the order page**: a "Spedisci con PaccoMeno" button packs the order into your boxes and opens paccomeno.it with recipient and parcels already filled in. You pick the courier and pay there.
 
 The plugin interface is in Italian, since the service ships within Italy.
 
@@ -39,14 +40,16 @@ The plugin interface is in Italian, since the service ships within Italy.
 
 == External services ==
 
-This plugin connects to the PaccoMeno service (paccomeno.it), operated by PaccoMeno, to get shipping prices. Without it the plugin cannot compute rates.
+This plugin connects to the PaccoMeno service (paccomeno.it), operated by PaccoMeno, to get shipping prices and, if you ask for it, to prepare a shipment from an order. Without it the plugin cannot compute rates.
 
 **What is sent, and when**
 
 * `https://paccomeno.it/plugin-prezzo.php`: when a customer's cart or the product-page postcode box needs a shipping price. Sent: your PaccoMeno key, your shop's postcode, the customer's postcode, weight and dimensions of each parcel, and your site's domain name. The same request is cached on your site for six hours.
 * `https://paccomeno.it/plugin-api.php`: once a day (WP-Cron) and when you save the settings, to download the fallback price list. Sent: your PaccoMeno key, your shop's postcode, a weight band, and your site's domain name.
 
-No customer name, address, email, phone number, order or product data is ever sent: only postcodes and parcel sizes.
+* `https://paccomeno.it/plugin-spedisci.php`: only when a shop manager clicks the "Spedisci con PaccoMeno" button on an order page. Sent: your PaccoMeno key, your site's domain name, your shop's postcode, the order number, the recipient of that order (name, company, address, postcode, city, province, phone, email) and weight and dimensions of each parcel. PaccoMeno keeps this data for 48 hours to pre-fill the shipment form, then deletes it unless you book the shipment.
+
+To compute prices, no customer name, address, email, phone number, order or product data is sent: only postcodes and parcel sizes. Recipient data leaves your site only through the order button described above, one order at a time, and never automatically.
 
 * Terms of service: https://paccomeno.it/termini/
 * Privacy policy: https://paccomeno.it/privacy/
@@ -75,7 +78,11 @@ After 6 seconds the plugin uses the price list downloaded that day. Failed reque
 
 = Does it support HPOS and the block checkout? =
 
-Yes. The plugin does not read or write orders, and the shipping method works with both the classic and the block checkout. The postcode box on the product page appears on classic product templates.
+Yes. The order button uses the WooCommerce order API, so it works with HPOS and with the classic order tables, and the shipping method works with both the classic and the block checkout. The postcode box on the product page appears on classic product templates.
+
+= How do I ship an order? =
+
+Open the order in WooCommerce: the PaccoMeno box on the right shows the recipient and the parcels. Click "Spedisci con PaccoMeno": paccomeno.it opens in a new tab with everything filled in. Choose the courier, check the address and pay. Nothing is sent until you click.
 
 = Is the key really free? =
 
@@ -88,6 +95,10 @@ Yes. You pay only for the shipments you book on paccomeno.it, if you choose to.
 3. The PaccoMeno rate in the cart.
 
 == Changelog ==
+
+= 2.2.0 =
+* New: "Spedisci con PaccoMeno" box on the order page. It packs the order into your boxes and opens paccomeno.it with recipient and parcels pre-filled.
+* The order gets a note and remembers when it was opened on PaccoMeno.
 
 = 2.1.0 =
 * First release on WordPress.org.
