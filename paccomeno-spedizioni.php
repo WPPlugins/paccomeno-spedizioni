@@ -3,7 +3,7 @@
  * Plugin Name:       PaccoMeno Spedizioni
  * Plugin URI:        https://paccomeno.it/account/#plugin
  * Description:       Il costo di spedizione vero nel carrello di WooCommerce: mette i prodotti nelle tue scatole e chiede a PaccoMeno il prezzo dal tuo CAP al CAP del cliente. Con il tuo ricarico, e il CAP anche nella pagina del prodotto.
- * Version:           2.2.0
+ * Version:           2.3.0
  * Author:            PaccoMeno
  * Author URI:        https://paccomeno.it/
  * Requires at least: 6.0
@@ -29,7 +29,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('PACCOMENO_VERSIONE', '2.2.0');
+define('PACCOMENO_VERSIONE', '2.3.0');
 define('PACCOMENO_API', 'https://paccomeno.it/plugin-api.php');
 define('PACCOMENO_API_PREZZO', 'https://paccomeno.it/plugin-prezzo.php');
 define('PACCOMENO_API_SPEDISCI', 'https://paccomeno.it/plugin-spedisci.php');
@@ -74,7 +74,7 @@ add_action('before_woocommerce_init', function () {
 
 function paccomeno_opz(): array
 {
-    return wp_parse_args((array) get_option(PACCOMENO_OPZ, []), [
+    $o = wp_parse_args((array) get_option(PACCOMENO_OPZ, []), [
         'chiave'   => '',
         'cap'      => '',
         'ricarico' => '1',
@@ -84,7 +84,15 @@ function paccomeno_opz(): array
         'punto'    => '0',
         'riserva'  => '',
         'scheda'   => '1',
+        'dove'     => '',
     ]);
+    // Dove il cliente vede il prezzo: «tutti» = anche nella pagina del prodotto, col riquadro del CAP;
+    // «cassa» = solo al checkout, dove WooCommerce lo calcola da solo dal CAP dell'indirizzo.
+    // Fino alla 2.2.0 c'era la spunta «scheda»: chi l'aveva tolta resta su «cassa».
+    if (!in_array($o['dove'], ['tutti', 'cassa'], true)) {
+        $o['dove'] = $o['scheda'] === '0' ? 'cassa' : 'tutti';
+    }
+    return $o;
 }
 
 function paccomeno_num($v): float
@@ -463,24 +471,31 @@ add_filter('woocommerce_shipping_methods', function ($m) {
     return $m;
 });
 
-// --- Il CAP nella pagina del prodotto: «Spedizione a 90133: 9,90 €» ---
-add_action('woocommerce_after_add_to_cart_form', function () {
-    global $product;
-    if (paccomeno_opz()['scheda'] !== '1' || !$product || !$product->needs_shipping()) {
-        return;
+add_action('wp_enqueue_scripts', function () {
+    if (function_exists('is_product') && is_product() && paccomeno_opz()['dove'] === 'tutti') {
+        wp_enqueue_style('paccomeno-stima', plugins_url('assets/stima.css', __FILE__), [], PACCOMENO_VERSIONE);
     }
-    ?>
-    <div class="pms-stima" data-p="<?php echo (int) $product->get_id(); ?>" style="margin:14px 0 18px;padding:12px 14px;border:1px solid rgba(0,0,0,.12);border-radius:10px;font-size:.95em">
-      <label for="pms-stima-cap" style="display:block;font-weight:600;margin:0 0 6px">Quanto costa la spedizione?</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <input id="pms-stima-cap" type="text" inputmode="numeric" maxlength="5" placeholder="Il tuo CAP" autocomplete="postal-code" style="width:120px">
-        <button type="button" class="button pms-stima-vai">Calcola</button>
-        <span class="pms-stima-esito" aria-live="polite"></span>
-      </div>
-    </div>
-    <?php
+});
+
+// Il riquadro «Quanto costa la spedizione?» della pagina del prodotto.
+function paccomeno_riquadro_stima(int $prodotto): string
+{
     wp_enqueue_script('paccomeno-stima', plugins_url('assets/stima.js', __FILE__), [], PACCOMENO_VERSIONE, true);
     wp_localize_script('paccomeno-stima', 'paccomenoStima', ['ajax' => admin_url('admin-ajax.php')]);
+    return '<div class="pms-stima" data-p="' . $prodotto . '">'
+        . '<label class="pms-stima-t" for="pms-stima-cap"><span class="pms-stima-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 6.5h12v10h-12zM13.5 10h4.5l3.5 3.5v3h-8z"/><circle cx="6" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg></span><span class="pms-stima-tt"><b>Quanto costa la spedizione?</b></span></label>'
+        . '<div class="pms-stima-r"><input id="pms-stima-cap" class="pms-stima-cap" type="text" inputmode="numeric" maxlength="5" placeholder="Il tuo CAP" autocomplete="postal-code">'
+        . '<button type="button" class="pms-stima-vai">Calcola</button></div>'
+        . '<div class="pms-stima-esito" aria-live="polite"></div></div>';
+}
+
+// --- Il CAP nella pagina del prodotto: «Spedizione a 90133  9,90 €» ---
+add_action('woocommerce_after_add_to_cart_form', function () {
+    global $product;
+    if (paccomeno_opz()['dove'] !== 'tutti' || !$product || !$product->needs_shipping()) {
+        return;
+    }
+    echo paccomeno_riquadro_stima((int) $product->get_id()); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- markup fisso, l'unico dato è un intero.
 });
 
 function paccomeno_stima_ajax()
@@ -505,7 +520,7 @@ function paccomeno_stima_ajax()
     if ($r === null) {
         wp_send_json(['html' => 'Per questo CAP la calcoliamo al checkout.']);
     }
-    wp_send_json(['html' => 'Spedizione a ' . esc_html($cap) . ': <strong>' . wc_price($r['cent'] / 100) . '</strong>' . ($q > 1 ? ' per ' . $q . ' pezzi' : '')]);
+    wp_send_json(['html' => '<svg class="pms-stima-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg><span class="pms-stima-dove">Spedizione a ' . esc_html($cap) . ($q > 1 ? ', ' . $q . ' pezzi' : '') . '</span><strong>' . wc_price($r['cent'] / 100) . '</strong>']);
 }
 add_action('wp_ajax_paccomeno_stima', 'paccomeno_stima_ajax');
 add_action('wp_ajax_nopriv_paccomeno_stima', 'paccomeno_stima_ajax');
@@ -539,7 +554,8 @@ add_action('admin_post_paccomeno_salva', function () {
         'scatole'  => trim(sanitize_textarea_field((string) ($in['scatole'] ?? ''))) ?: PACCOMENO_SCATOLE_DEF,
         'punto'    => empty($in['punto']) ? '0' : '1',
         'riserva'  => trim((string) ($in['riserva'] ?? '')) === '' ? '' : $dec('riserva', '', 0),
-        'scheda'   => empty($in['scheda']) ? '0' : '1',
+        'dove'     => ($in['dove'] ?? '') === 'cassa' ? 'cassa' : 'tutti',
+        'scheda'   => ($in['dove'] ?? '') === 'tutti' ? '1' : '0',
     ]);
     paccomeno_aggiorna();
     if (!wp_next_scheduled('paccomeno_aggiorna_giorno')) {
@@ -704,7 +720,12 @@ function paccomeno_pagina()
               <textarea id="pms-scatole" name="scatole" spellcheck="false"><?php echo esc_textarea($o['scatole']); ?></textarea>
               <p>Una per riga: nome e misure esterne in cm, per esempio <code>Media 40×30×20</code>. I prodotti vanno nella più piccola dove entrano; quelli più grandi di tutte partono da soli.</p></div>
             <label class="pms-spunta"><input type="checkbox" name="punto" value="1"<?php checked($o['punto'], '1'); ?>><span>Porto io i pacchi a un punto di ritiro<small>Costa meno del ritiro a casa: il prezzo per il cliente si calcola su quello.</small></span></label>
-            <label class="pms-spunta"><input type="checkbox" name="scheda" value="1"<?php checked($o['scheda'], '1'); ?>><span>Calcolo col CAP nella pagina del prodotto<small>«Quanto costa la spedizione?» sotto il bottone del carrello.</small></span></label>
+            <div class="pms-campo"><label for="pms-dove">Dove il cliente vede il prezzo della spedizione</label>
+              <select id="pms-dove" name="dove">
+                <option value="tutti"<?php selected($o['dove'], 'tutti'); ?>>Nella pagina del prodotto e al checkout</option>
+                <option value="cassa"<?php selected($o['dove'], 'cassa'); ?>>Solo al checkout</option>
+              </select>
+              <p>Al checkout il prezzo esce da solo, dal CAP dell'indirizzo. Nella pagina del prodotto compare il riquadro «Quanto costa la spedizione?», che prende colori e forma dal tuo tema.</p></div>
             <div class="pms-campo"><label for="pms-ris">Prezzo di riserva (€)</label>
               <input id="pms-ris" name="riserva" inputmode="decimal" value="<?php echo esc_attr(str_replace('.', ',', $o['riserva'])); ?>" placeholder="vuoto = nessuno">
               <p>Se un ordine non si può calcolare (un prodotto oltre 70 kg o 200 cm), il cliente vede questo prezzo invece di niente.</p></div>

@@ -4,7 +4,7 @@ Tags: shipping, woocommerce shipping, shipping calculator, italy, courier
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.2.0
+Stable tag: 2.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -91,10 +91,15 @@ Yes. You pay only for the shipments you book on paccomeno.it, if you choose to.
 == Screenshots ==
 
 1. The settings page: key, postcode, markup, boxes, test cart and fallback price list.
-2. The postcode box on the product page.
+2. The postcode box on the product page: it takes colours and shapes from your theme.
 3. The PaccoMeno rate in the cart.
+4. The PaccoMeno box on the order page: one click opens paccomeno.it with recipient and parcels already filled in.
 
 == Changelog ==
+
+= 2.3.0 =
+* The postcode box on the product page has a new, smaller look and takes colours, shapes and fonts from your theme.
+* New setting: show the shipping price on the product page and at checkout, or at checkout only.
 
 = 2.2.0 =
 * New: "Spedisci con PaccoMeno" box on the order page. It packs the order into your boxes and opens paccomeno.it with recipient and parcels pre-filled.
