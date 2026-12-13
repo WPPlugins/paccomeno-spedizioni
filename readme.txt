@@ -4,7 +4,7 @@ Tags: shipping, woocommerce shipping, shipping calculator, italy, courier
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.3.0
+Stable tag: 2.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,6 +33,9 @@ If the PaccoMeno service does not answer within 6 seconds, or the order has more
 * A test page: pick up to three products and a postcode, see the parcels and the price your customer will pay.
 * A report of products missing weight or dimensions.
 * **Ship from the order page**: a "Spedisci con PaccoMeno" button packs the order into your boxes and opens paccomeno.it with recipient and parcels already filled in. You pick the courier and pay there.
+* **5% off every shipment you book from that button** (up to €1 per shipment). The discount is already in the price: no code to type, no limit on how many times.
+
+**5% off when you ship from the plugin.** Every shipment you book from the "Spedisci con PaccoMeno" button on the order page costs 5% less (up to €1 per shipment), every time. No code to type: the discount is already in the price you see on paccomeno.it.
 
 The plugin interface is in Italian, since the service ships within Italy.
 
@@ -84,6 +87,10 @@ Yes. The order button uses the WooCommerce order API, so it works with HPOS and 
 
 Open the order in WooCommerce: the PaccoMeno box on the right shows the recipient and the parcels. Click "Spedisci con PaccoMeno": paccomeno.it opens in a new tab with everything filled in. Choose the courier, check the address and pay. Nothing is sent until you click.
 
+= Is there a discount for shipping from the plugin? =
+
+Yes. Every shipment you book from the "Spedisci con PaccoMeno" button on the order page costs 5% less, up to €1 per shipment. It applies by itself, every time: there is no code to type. It cannot be combined with another discount code.
+
 = Is the key really free? =
 
 Yes. You pay only for the shipments you book on paccomeno.it, if you choose to.
@@ -96,6 +103,9 @@ Yes. You pay only for the shipments you book on paccomeno.it, if you choose to.
 4. The PaccoMeno box on the order page: one click opens paccomeno.it with recipient and parcels already filled in.
 
 == Changelog ==
+
+= 2.3.1 =
+* The order box and the settings page now say it: shipments booked from the "Spedisci con PaccoMeno" button get 5% off (up to €1 each), already in the price.
 
 = 2.3.0 =
 * The postcode box on the product page has a new, smaller look and takes colours, shapes and fonts from your theme.

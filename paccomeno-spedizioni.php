@@ -3,7 +3,7 @@
  * Plugin Name:       PaccoMeno Spedizioni
  * Plugin URI:        https://paccomeno.it/account/#plugin
  * Description:       Il costo di spedizione vero nel carrello di WooCommerce: mette i prodotti nelle tue scatole e chiede a PaccoMeno il prezzo dal tuo CAP al CAP del cliente. Con il tuo ricarico, e il CAP anche nella pagina del prodotto.
- * Version:           2.3.0
+ * Version:           2.3.1
  * Author:            PaccoMeno
  * Author URI:        https://paccomeno.it/
  * Requires at least: 6.0
@@ -29,7 +29,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('PACCOMENO_VERSIONE', '2.3.0');
+define('PACCOMENO_VERSIONE', '2.3.1');
 define('PACCOMENO_API', 'https://paccomeno.it/plugin-api.php');
 define('PACCOMENO_API_PREZZO', 'https://paccomeno.it/plugin-prezzo.php');
 define('PACCOMENO_API_SPEDISCI', 'https://paccomeno.it/plugin-spedisci.php');
@@ -807,6 +807,7 @@ function paccomeno_pagina()
         <div class="pms-passo<?php echo esc_attr($o['chiave'] ? ' fatto' : ''); ?>"><strong>Collega la chiave</strong><p>La copi da <a href="https://paccomeno.it/account/#plugin" target="_blank" rel="noopener">paccomeno.it/account</a> e la incolli qui.</p></div>
         <div class="pms-passo<?php echo esc_attr($metodo ? ' fatto' : ''); ?>"><strong>Aggiungi il metodo</strong><p>In <a href="<?php echo esc_url(admin_url('admin.php?page=wc-settings&tab=shipping')); ?>">Impostazioni → Spedizione</a> apri la zona Italia e aggiungi <b>PaccoMeno</b>.</p></div>
         <div class="pms-passo<?php echo esc_attr(($dati['tot'] && !$dati['peso'] && !$dati['misure']) ? ' fatto' : ''); ?>"><strong>Peso e misure</strong><p>In ogni prodotto, scheda Spedizione. E scrivi qui sopra le scatole che usi davvero.</p></div>
+        <div class="pms-passo" style="grid-column:1/-1"><strong>Spedisci dall'ordine: 5% di sconto</strong><p>Nell'ordine premi <b>Spedisci con PaccoMeno</b>: destinatario e colli sono già scritti e ogni spedizione costa il 5% in meno (fino a 1 €), senza codici.</p></div>
       </div>
     </div>
     <?php
@@ -933,6 +934,8 @@ function paccomeno_riquadro_ordine($x)
     echo '<p>' . esc_html(count($righe) === 1 ? '1 collo: ' : count($righe) . ' colli: ') . esc_html(implode(' · ', $righe)) . '</p>';
     $url = wp_nonce_url(admin_url('admin-post.php?action=paccomeno_spedisci&ordine=' . $ordine->get_id()), 'paccomeno_spedisci_' . $ordine->get_id());
     echo '<p><a class="button button-primary" target="_blank" rel="noopener" href="' . esc_url($url) . '">Spedisci con PaccoMeno</a></p>';
+    // 2.3.1: lo sconto per chi spedisce dal bottone, deciso il 13/12/2026 (5%, fino a 1 euro, lo applica paccomeno.it).
+    echo '<p class="description"><strong>Sconto del 5%</strong> su ogni spedizione che parte da qui (fino a 1 € l\'una): è già nel prezzo che vedi su paccomeno.it.</p>';
     $quando = (int) $ordine->get_meta('_paccomeno_aperto');
     if ($quando > 0) {
         echo '<p class="description">Già aperto su PaccoMeno il ' . esc_html(wp_date('j F Y, H:i', $quando)) . '. Se non hai pagato, puoi riaprirlo.</p>';
